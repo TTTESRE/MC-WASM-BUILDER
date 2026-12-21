@@ -17,7 +17,7 @@ jobs:
   build:
     runs-on: windows-latest # 4 vCPUs + 16 GB RAM on Public runner
     env:
-      PRIVATE_REPO: https://github.com/TTTESRE/minecraft-but-graalvm-precompile # <-- CHANGE THIS (e.g. tttes/mcwasm)
+      PRIVATE_REPO: TTTESRE/minecraft-but-graalvm-precompile # <-- CHANGE THIS (e.g. tttes/mcwasm)
 
     steps:
       - name: Checkout Private Repo

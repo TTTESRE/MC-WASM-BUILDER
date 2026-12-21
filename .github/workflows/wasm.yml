@@ -1,0 +1,80 @@
+name: 4-Core GraalVM WebAssembly Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      opt_level:
+        description: 'Optimization Level'
+        required: true
+        default: '-O3'
+        type: choice
+        options:
+          - '-O3'
+          - '-O2'
+          - '-Os'
+
+jobs:
+  build-wasm:
+    runs-on: ubuntu-latest # 4 vCPUs + 16 GB RAM on Public runner; native Linux support for Binaryen + svm-wasm
+    env:
+      PRIVATE_REPO: TTTESRE/minecraft-but-graalvm-precompile
+
+    steps:
+      - name: Checkout Private Repo
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.PRIVATE_REPO }}
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+
+      - name: Install Binaryen (wasm-as / wasm-opt required by svm-wasm)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y binaryen
+          wasm-as --version
+
+      - name: Set up Latest Oracle GraalVM 25
+        uses: graalvm/setup-graalvm@v1
+        with:
+          version: '25i-latest'
+          distribution: 'graalvm'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compile Java sources (if not already in target/classes)
+        run: |
+          if [ ! -d "target/classes" ]; then
+            mkdir -p target/classes
+            find src -name "*.java" > sources.txt 2>/dev/null || true
+            if [ -s sources.txt ]; then
+              javac -cp "libs/*" -d target/classes @sources.txt
+            fi
+          fi
+
+      - name: Build WebAssembly with GraalVM Web Image (--tool:svm-wasm)
+        run: |
+          mkdir -p target/wasm
+          # Convert Windows semicolons in exe.args to Linux colons for -cp
+          sed 's/;/:/g' exe.args > exe.linux.args
+          native-image @exe.linux.args \
+            --tool:svm-wasm \
+            -H:ConfigurationFileDirectories=META-INF/native-image \
+            -H:IncludeResources=".*" \
+            ${{ github.event.inputs.opt_level }} \
+            -H:+UnlockExperimentalVMOptions \
+            -H:+AllowIncompleteClasspath \
+            -o target/wasm/minecraft \
+            mcwasm.Main
+
+      - name: Zip Wasm Bundle (.js, .js.wasm, .js.wat)
+        run: |
+          cd target/wasm
+          zip -r ../../minecraft-wasm-bundle.zip .
+
+      - name: Upload Wasm Zip Privately to Private Repo Release
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: ${{ env.PRIVATE_REPO }}
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          tag_name: build-wasm
+          name: WebAssembly Build
+          files: minecraft-wasm-bundle.zip
+          prerelease: true

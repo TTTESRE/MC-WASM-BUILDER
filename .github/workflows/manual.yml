@@ -15,7 +15,7 @@ on:
 
 jobs:
   build:
-    runs-on: windows-latest # 4 vCPUs + 16 GB RAM on Public runner
+    runs-on: windows-2022 # 4 vCPUs + 16 GB RAM on Public runner
     env:
       PRIVATE_REPO: TTTESRE/minecraft-but-graalvm-precompile # <-- CHANGE THIS (e.g. tttes/mcwasm)
 

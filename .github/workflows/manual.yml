@@ -17,7 +17,7 @@ jobs:
   build:
     runs-on: windows-latest # 4 vCPUs + 16 GB RAM on Public runner
     env:
-      PRIVATE_REPO: YOUR_USERNAME/YOUR_PRIVATE_REPO # <-- CHANGE THIS (e.g. tttes/mcwasm)
+      PRIVATE_REPO: https://github.com/TTTESRE/minecraft-but-graalvm-precompile # <-- CHANGE THIS (e.g. tttes/mcwasm)
 
     steps:
       - name: Checkout Private Repo
@@ -54,7 +54,7 @@ jobs:
           ) else if "${{ github.event.inputs.mode }}"=="instrument" (
             native-image @exe.args -H:ConfigurationFileDirectories=META-INF/native-image --pgo-instrument -march=x86-64-v2 -H:+UnlockExperimentalVMOptions -H:+AllowIncompleteClasspath -o target\bundle\minecraft mcwasm.Main
           ) else (
-            native-image @exe.args -H:ConfigurationFileDirectories=META-INF/native-image -O3 -march=x86-64-v2 --gc=G1 -H:+UnlockExperimentalVMOptions -H:+AllowIncompleteClasspath -o target\bundle\minecraft mcwasm.Main
+            native-image @exe.args -H:ConfigurationFileDirectories=META-INF/native-image -O2 -march=x86-64-v2 --gc=G1 -H:+UnlockExperimentalVMOptions -H:+AllowIncompleteClasspath -o target\bundle\minecraft mcwasm.Main
           )
 
           REM Bundle all required GraalVM JDK runtime DLLs

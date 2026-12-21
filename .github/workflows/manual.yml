@@ -1,4 +1,4 @@
-name: 4-Core Ultra-Hyper Cloud Native Build
+name: 4-Core Slim Windows Exe Build (No Bundled Assets)
 
 on:
   workflow_dispatch:
@@ -15,9 +15,9 @@ on:
 
 jobs:
   build:
-    runs-on: windows-2022 # 4 vCPUs + 16 GB RAM on Public runner, Windows 10 compatible
+    runs-on: windows-2022
     env:
-      PRIVATE_REPO: TTTESRE/minecraft-but-graalvm-precompile # <-- CHANGE THIS (e.g. tttes/mcwasm)
+      PRIVATE_REPO: TTTESRE/minecraft-but-graalvm-precompile
 
     steps:
       - name: Checkout Private Repo
@@ -33,18 +33,16 @@ jobs:
           distribution: 'graalvm'
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Compile Java sources (if not already in target/classes)
+      - name: Compile Java sources
         shell: cmd
         run: |
-          if not exist target\classes (
-            mkdir target\classes 2>nul
-            dir /s /B src\*.java > sources.txt 2>nul
-            if exist sources.txt (
-              for %%A in (sources.txt) do if %%~zA gtr 0 javac -cp "libs\*" -d target\classes @sources.txt
-            )
+          mkdir target\classes 2>nul
+          dir /s /B src\*.java > sources.txt 2>nul
+          if exist sources.txt (
+            for %%A in (sources.txt) do if %%~zA gtr 0 javac -cp "libs\*" -d target\classes @sources.txt
           )
 
-      - name: Build Native Image & Bundle All DLLs
+      - name: Build Slim Native Image (Code Only, Zero Assets)
         shell: cmd
         run: |
           mkdir target\bundle 2>nul
@@ -57,17 +55,12 @@ jobs:
             native-image @exe.args -H:ConfigurationFileDirectories=META-INF/native-image -O3 -march=x86-64-v2 --gc=G1 -H:+UnlockExperimentalVMOptions -H:+AllowIncompleteClasspath -H:+UsePredicates -H:+VectorizeSIMD -H:+PartialEscapeAnalysis -H:+LoopUnswitch -H:+LoopPeeling -H:TuneInlinerExploration=3 -H:MaxDuplicationFactor=4.0 -H:MaximumInliningSize=1000 -H:TrivialInliningSize=50 -H:NativeLinkerOption=/OPT:REF -H:NativeLinkerOption=/OPT:ICF -o target\bundle\minecraft mcwasm.Main
           )
 
-          REM Bundle all required GraalVM JDK runtime DLLs
           for %%F in (awt.dll java.dll javajpeg.dll lcms.dll fontmanager.dll freetype.dll net.dll nio.dll zip.dll verify.dll) do (
             if exist "%JAVA_HOME%\bin\%%F" copy /Y "%JAVA_HOME%\bin\%%F" target\bundle\ >nul
           )
           if exist "%JAVA_HOME%\bin\server\jvm.dll" copy /Y "%JAVA_HOME%\bin\server\jvm.dll" target\bundle\ >nul
-
-          REM Bundle VC++ Runtime DLLs for clean Windows 10 compatibility
           copy /Y "C:\Windows\System32\vcruntime140*.dll" target\bundle\ >nul 2>&1
           copy /Y "C:\Windows\System32\msvcp140.dll" target\bundle\ >nul 2>&1
-
-          REM Bundle Minecraft 1.8 native DLLs (LWJGL, OpenAL, JInput, Twitch)
           if exist natives\*.dll copy /Y natives\*.dll target\bundle\ >nul
 
       - name: Zip Self-Contained Bundle

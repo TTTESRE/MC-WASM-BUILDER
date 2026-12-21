@@ -1,25 +1,30 @@
-name: Build Native Windows Exe
+name: 4-Core Cloud Native Build
 
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'Build Mode'
+        description: 'Build Mode (use standard-o3 to test, instrument to record PGO, hyper-pgo for final)'
         required: true
-        default: 'instrument'
+        default: 'standard-o3'
         type: choice
         options:
+          - standard-o3
           - instrument
           - hyper-pgo
-  push:
-    branches: [ main, master ]
 
 jobs:
   build:
-    runs-on: windows-latest
+    runs-on: windows-latest # 4 vCPUs + 16 GB RAM on Public runner
+    env:
+      PRIVATE_REPO: YOUR_USERNAME/YOUR_PRIVATE_REPO # <-- CHANGE THIS (e.g. tttes/mcwasm)
+
     steps:
-      - name: Checkout code
+      - name: Checkout Private Repo
         uses: actions/checkout@v4
+        with:
+          repository: ${{ env.PRIVATE_REPO }}
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
 
       - name: Set up Latest GraalVM
         uses: graalvm/setup-graalvm@v1
@@ -39,19 +44,38 @@ jobs:
             )
           )
 
-      - name: Build Native Image
+      - name: Build Native Image & Bundle All DLLs
         shell: cmd
         run: |
-          mkdir target 2>nul
+          mkdir target\bundle 2>nul
+
           if "${{ github.event.inputs.mode }}"=="hyper-pgo" (
-            native-image @exe.args --pgo=default.iprof -O3 -march=x86-64-v2 --gc=G1 -H:+UnlockExperimentalVMOptions -H:+AllowIncompleteClasspath -H:+UsePredicates -H:+VectorizeSIMD -H:TuneInlinerExploration=2 -H:MaxDuplicationFactor=3.0 -H:NativeLinkerOption=/OPT:REF -H:NativeLinkerOption=/OPT:ICF -o target\minecraft mcwasm.Main
+            native-image @exe.args -H:ConfigurationFileDirectories=META-INF/native-image --pgo=default.iprof -O3 -march=x86-64-v2 --gc=G1 -H:+UnlockExperimentalVMOptions -H:+AllowIncompleteClasspath -H:+UsePredicates -H:+VectorizeSIMD -H:TuneInlinerExploration=2 -H:MaxDuplicationFactor=3.0 -H:NativeLinkerOption=/OPT:REF -H:NativeLinkerOption=/OPT:ICF -o target\bundle\minecraft mcwasm.Main
+          ) else if "${{ github.event.inputs.mode }}"=="instrument" (
+            native-image @exe.args -H:ConfigurationFileDirectories=META-INF/native-image --pgo-instrument -march=x86-64-v2 -H:+UnlockExperimentalVMOptions -H:+AllowIncompleteClasspath -o target\bundle\minecraft mcwasm.Main
           ) else (
-            native-image @exe.args --pgo-instrument -march=x86-64-v2 -H:+UnlockExperimentalVMOptions -H:+AllowIncompleteClasspath -o target\minecraft-instrumented mcwasm.Main
+            native-image @exe.args -H:ConfigurationFileDirectories=META-INF/native-image -O3 -march=x86-64-v2 --gc=G1 -H:+UnlockExperimentalVMOptions -H:+AllowIncompleteClasspath -o target\bundle\minecraft mcwasm.Main
           )
 
-      - name: Upload Build Artifact
-        uses: actions/upload-artifact@v4
+          REM Bundle all required GraalVM JDK runtime DLLs
+          for %%F in (awt.dll java.dll javajpeg.dll lcms.dll fontmanager.dll freetype.dll net.dll nio.dll zip.dll verify.dll) do (
+            if exist "%JAVA_HOME%\bin\%%F" copy /Y "%JAVA_HOME%\bin\%%F" target\bundle\ >nul
+          )
+          if exist "%JAVA_HOME%\bin\server\jvm.dll" copy /Y "%JAVA_HOME%\bin\server\jvm.dll" target\bundle\ >nul
+
+          REM Bundle Minecraft 1.8 native DLLs (LWJGL, OpenAL, JInput, Twitch)
+          if exist natives\*.dll copy /Y natives\*.dll target\bundle\ >nul
+
+      - name: Zip Self-Contained Bundle
+        shell: pwsh
+        run: Compress-Archive -Path target/bundle/* -DestinationPath minecraft-windows-bundle.zip -Force
+
+      - name: Upload Zip Privately to Private Repo Release
+        uses: softprops/action-gh-release@v2
         with:
-          name: minecraft-${{ github.event.inputs.mode || 'instrument' }}
-          path: target/*.exe
-          retention-days: 3
+          repository: ${{ env.PRIVATE_REPO }}
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          tag_name: build-${{ github.event.inputs.mode || 'standard-o3' }}
+          name: Build (${{ github.event.inputs.mode || 'standard-o3' }})
+          files: minecraft-windows-bundle.zip
+          prerelease: true

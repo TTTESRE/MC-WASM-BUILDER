@@ -1,17 +1,25 @@
-name: Build Native Windows Exe (4-Core)
+name: Build Native Windows Exe
 
 on:
-  workflow_dispatch: # Click "Run workflow" in the Actions tab whenever you want a build
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Build Mode'
+        required: true
+        default: 'instrument'
+        type: choice
+        options:
+          - instrument
+          - hyper-pgo
+  push:
+    branches: [ main, master ]
 
 jobs:
   build:
-    runs-on: windows-latest # Public repo = 4 vCPUs + 16 GB RAM
+    runs-on: windows-latest
     steps:
-      - name: Checkout Private Repo
+      - name: Checkout code
         uses: actions/checkout@v4
-        with:
-          repository: https://github.com/TTTESRE/minecraft-but-graalvm-precompile
-          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
 
       - name: Set up Latest GraalVM
         uses: graalvm/setup-graalvm@v1
@@ -35,11 +43,15 @@ jobs:
         shell: cmd
         run: |
           mkdir target 2>nul
-          native-image @exe.args -O3 -march=x86-64-v2 -H:+UnlockExperimentalVMOptions -H:+AllowIncompleteClasspath -o target\minecraft mcwasm.Main
+          if "${{ github.event.inputs.mode }}"=="hyper-pgo" (
+            native-image @exe.args --pgo=default.iprof -O3 -march=x86-64-v2 --gc=G1 -H:+UnlockExperimentalVMOptions -H:+AllowIncompleteClasspath -H:+UsePredicates -H:+VectorizeSIMD -H:TuneInlinerExploration=2 -H:MaxDuplicationFactor=3.0 -H:NativeLinkerOption=/OPT:REF -H:NativeLinkerOption=/OPT:ICF -o target\minecraft mcwasm.Main
+          ) else (
+            native-image @exe.args --pgo-instrument -march=x86-64-v2 -H:+UnlockExperimentalVMOptions -H:+AllowIncompleteClasspath -o target\minecraft-instrumented mcwasm.Main
+          )
 
-      - name: Upload minecraft.exe
+      - name: Upload Build Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: minecraft-windows-exe
-          path: target/minecraft.exe
+          name: minecraft-${{ github.event.inputs.mode || 'instrument' }}
+          path: target/*.exe
           retention-days: 3

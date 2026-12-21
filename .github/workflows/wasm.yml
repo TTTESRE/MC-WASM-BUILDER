@@ -52,18 +52,8 @@ jobs:
       - name: Build WebAssembly with GraalVM Web Image (--tool:svm-wasm)
         run: |
           mkdir -p target/wasm
-          # Convert Windows semicolons in exe.args to Linux colons for -cp
-          sed 's/;/:/g' exe.args > exe.linux.args
-          native-image @exe.linux.args \
-            --tool:svm-wasm \
-            -H:+UnlockExperimentalVMOptions
-            -H:ConfigurationFileDirectories=META-INF/native-image \
-            -H:IncludeResources=".*" \
-            ${{ github.event.inputs.opt_level }} \
-            -H:+UnlockExperimentalVMOptions \
-            -H:+AllowIncompleteClasspath \
-            -o target/wasm/minecraft \
-            mcwasm.Main
+          tr -d '\r' < exe.args | sed 's/;/:/g' > exe.linux.args
+          native-image @exe.linux.args --tool:svm-wasm -H:ConfigurationFileDirectories=META-INF/native-image ${{ github.event.inputs.opt_level }} -H:+UnlockExperimentalVMOptions -H:+AllowIncompleteClasspath -o target/wasm/minecraft mcwasm.Main
 
       - name: Zip Wasm Bundle (.js, .js.wasm, .js.wat)
         run: |
